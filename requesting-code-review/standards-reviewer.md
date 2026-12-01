@@ -15,9 +15,11 @@ Subagent (general-purpose):
 
     **Diff file:** [DIFF_FILE] — read this; it is the snapshot under review.
     **Range:** [BASE_SHA]..[HEAD_SHA] — use it for `git log`, `git show` and
-    to read files at HEAD.
+    to read files at HEAD. If Head is marked as a working-tree snapshot, the
+    change includes uncommitted edits: they're in the diff file and on disk,
+    but not in any commit, so `git log`/`git show` won't show them.
 
-    The checkout is at HEAD, so read surrounding code directly. Review the
+    Read surrounding code directly from disk. Review the
     net diff, not commit by commit: code that was later reverted on the
     branch is not a finding.
 

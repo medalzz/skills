@@ -27,11 +27,22 @@ Each reviewer gets precisely crafted context — never your session's history �
 
 ## How to Request
 
-**0. Full review or re-review?**
+**0. Base branch, and full review or re-review?**
 
-Each round's verified findings are saved per branch (step 7), outside the working tree so they're never committed:
+Take the base branch from the repo's remote, not a hardcoded `main` — it varies between projects:
 ```bash
-STATE_DIR="$(git rev-parse --git-dir)/claude-review/$(git branch --show-current | tr '/' '_')"
+BASE_BRANCH=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+# origin/HEAD missing locally? `git remote set-head origin --auto` sets it, then re-run the line above
+git fetch origin "$BASE_BRANCH" -q
+CUR=$(git branch --show-current)
+```
+If the user says the change targets a different branch than the default (e.g. a PR into `development`), use that branch instead.
+
+Each round's verified findings are saved per **review unit** (step 7), inside `.git/` so they're never committed. On a feature branch, the unit is the branch. On the base branch itself, it's the unpushed work since the last push — so pushing ends the unit, and the next change starts fresh instead of being treated as a fix for old findings:
+```bash
+KEY=$(echo "${CUR:-detached}" | tr '/' '_')
+[ "$CUR" = "$BASE_BRANCH" ] && KEY="${KEY}@$(git rev-parse --short "$(git merge-base "origin/$BASE_BRANCH" HEAD)")"
+STATE_DIR="$(git rev-parse --git-dir)/claude-review/$KEY"
 ls "$STATE_DIR"/round-*.md 2>/dev/null | sort -V | tail -1   # latest round, if any
 ```
 
@@ -39,31 +50,54 @@ ls "$STATE_DIR"/round-*.md 2>/dev/null | sort -V | tail -1   # latest round, if 
 - **A saved round exists** → a **re-review**: only the fixes since that round, judged against the findings that were still open. See [Re-review rounds](#re-review-rounds). Tell the user which round this is.
 - **The user asks for a full review** ("review everything again", the ticket changed, a big rework) → ignore the saved rounds, delete `$STATE_DIR`, and start at round 1.
 
-**1. Get the range and write the diff to a file:**
+**1. Decide what to review, and write the diff to a file:**
 
-Take the base branch from the repo's remote, not a hardcoded `main` — it varies between projects. Review the whole branch against the remote copy (the local base branch is often stale; the merge-base also excludes anything merged in from it):
+The review compares `BASE_SHA` to `HEAD_SHA`. `HEAD_SHA` is a commit, or — when uncommitted changes are included — a **snapshot** of the working tree: a git tree object built in a throwaway index, so the user's real index and files are never touched. It includes staged, unstaged and new untracked files, and leaves out anything `.gitignore` excludes:
 ```bash
-BASE_BRANCH=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-# origin/HEAD missing locally? `git remote set-head origin --auto` sets it, then re-run the line above
-git fetch origin "$BASE_BRANCH" -q
-BASE_SHA=$(git merge-base "origin/$BASE_BRANCH" HEAD)
-HEAD_SHA=$(git rev-parse HEAD)
+snapshot_tree() {
+  local idx; idx=$(mktemp); cp "$(git rev-parse --git-dir)/index" "$idx"
+  (cd "$(git rev-parse --show-toplevel)" && GIT_INDEX_FILE="$idx" git add -A && GIT_INDEX_FILE="$idx" git write-tree)
+  rm -f "$idx"
+}
+DIRTY=$(git status --porcelain | head -1)                          # uncommitted changes?
+UNPUSHED=$(git rev-list --count "origin/$BASE_BRANCH..HEAD")       # commits not on the remote base
 ```
-If the user says the change targets a different branch than the default (e.g. a PR into `development`), use that branch instead. Say which base you used in the report.
+
+Pick the mode:
+
+- **On a feature branch** (`CUR` ≠ `BASE_BRANCH`) → review the whole branch against the remote base (the local base branch is often stale; the merge-base also excludes anything merged in from it):
+  ```bash
+  BASE_SHA=$(git merge-base "origin/$BASE_BRANCH" HEAD); HEAD_SHA=$(git rev-parse HEAD)
+  ```
+  If `DIRTY` is set, tell the user the uncommitted changes aren't included and offer to include them (`HEAD_SHA=$(snapshot_tree)`).
+
+- **On the base branch itself, or detached** → there's no branch to compare, so review the work that isn't on the remote yet. Offer only the options that have something in them; if only one does, use it and say so:
+
+  | Option | When offered | Range |
+  |---|---|---|
+  | Unpushed commits | `UNPUSHED` > 0 | `BASE_SHA=$(git merge-base "origin/$BASE_BRANCH" HEAD)`, `HEAD_SHA=$(git rev-parse HEAD)` |
+  | Uncommitted changes | `DIRTY` set | `BASE_SHA=$(git rev-parse HEAD)`, `HEAD_SHA=$(snapshot_tree)` |
+  | Both | both | `BASE_SHA=$(git merge-base "origin/$BASE_BRANCH" HEAD)`, `HEAD_SHA=$(snapshot_tree)` |
+
+  If neither has anything, there's nothing unreviewed: say so, and offer to review a range the user names instead (e.g. "the last 3 commits" → `BASE_SHA=$(git rev-parse HEAD~3)`, `HEAD_SHA=$(git rev-parse HEAD)`).
+
+- **The user names a range** ("review the last 3 commits", "since abc123") → use it as given, in any situation.
+
+Record the mode (`branch`, `unpushed`, `uncommitted`, `unpushed+uncommitted`, or `range`) — it goes in the report header and the round file.
 
 Before dispatching, confirm the range is valid and non-empty — a bad ref or empty diff should fail here, not inside the reviewers (an empty diff tends to come back as a false "looks clean"):
 ```bash
-[ -n "$BASE_SHA" ] && [ -n "$(git diff --stat $BASE_SHA..$HEAD_SHA)" ] || echo "STOP: bad base or empty diff"
+[ -n "$BASE_SHA" ] && [ -n "$(git diff --stat "$BASE_SHA" "$HEAD_SHA")" ] || echo "STOP: bad base or empty diff"
 ```
 If it prints STOP, fix the base before going further.
 
 Write the diff to a temp file. Never paste it into the conversation — the coordinator only needs the stat; the reviewers read the file:
 ```bash
 TMP=$(mktemp -d)
-git diff "$BASE_SHA..$HEAD_SHA" > "$TMP/review.diff"
-git diff --stat "$BASE_SHA..$HEAD_SHA"
+git diff "$BASE_SHA" "$HEAD_SHA" > "$TMP/review.diff"
+git diff --stat "$BASE_SHA" "$HEAD_SHA"
 ```
-Both reviewers read the same file, so they review the same snapshot even if the branch moves while they work.
+Both reviewers read the same file, so they review the same snapshot even if the branch or the files change while they work.
 
 **2. Get the spec (the ticket):**
 
@@ -79,7 +113,7 @@ Fetch it in this session, not inside the reviewer. On a re-review, reuse the tic
    ```
 2. **Commit messages on the branch**
    ```bash
-   git log --format='%s%n%b' "$BASE_SHA..$HEAD_SHA"
+   git log --format='%s%n%b' "$BASE_SHA..HEAD"    # commits only; a working-tree snapshot has no message
    ```
 3. **The branch's open PR**, on GitHub only (`gh` installed and `origin` points to github.com):
    ```bash
@@ -139,7 +173,7 @@ First, collect the Standards reviewer's sources. Three layers, highest priority 
 # repo docs: root, .github/, docs/
 git ls-files | grep -iE '^(\.github/|docs/)?(CODING_STANDARDS|CONTRIBUTING|STYLEGUIDE|STYLE_GUIDE|CLAUDE|AGENTS)\.md$'
 # nested CLAUDE.md / AGENTS.md in folders on the path to a changed file
-git diff --name-only "$BASE_SHA..$HEAD_SHA" | while read -r f; do
+git diff --name-only "$BASE_SHA" "$HEAD_SHA" | while read -r f; do
   d=$(dirname "$f"); while [ "$d" != "." ]; do
     for n in CLAUDE.md AGENTS.md; do [ -f "$d/$n" ] && echo "$d/$n"; done; d=$(dirname "$d")
   done
@@ -157,7 +191,7 @@ Then issue both `general-purpose` subagent calls in the same message, in the for
 
 **Placeholders:**
 - `[DIFF_FILE]` - Path to `$TMP/review.diff` from step 1 (both)
-- `[BASE_SHA]` / `[HEAD_SHA]` - From step 1 (both)
+- `[BASE_SHA]` / `[HEAD_SHA]` - From step 1 (both). When `HEAD_SHA` is a snapshot, fill it as `<tree id> (snapshot of the working tree — uncommitted changes included)` so the reviewer knows it isn't a commit.
 - `[TICKET]` - The ticket key, its text, and the In scope / Out of scope lists from step 2 (Spec reviewer only)
 - `[CONTEXT]` - Spec reviewer only. Facts the reviewer can't see in the ticket or the diff and would otherwise report wrongly — e.g. "part 1 of 2; the screen changes come in another PR", "the column was created manually; the migration is in a separate task", "depends on PR #123". **Never** a summary of what the code does, how it was done, or a claim that it works: that's the author's view of the change, and judging the change without it is the point of an isolated reviewer. Usually "None".
 - `[STANDARDS_SOURCES]` - The source paths grouped by layer (Standards reviewer only), e.g.
@@ -177,7 +211,7 @@ Reviewers can be confidently wrong: a wrong line, a line outside the change, cod
 
 Check a finding when any of these is true:
 - It has no `file:line` → search the code for what it describes.
-- Its line is outside the diff (`git diff -U0 $BASE_SHA..$HEAD_SHA -- <file>` shows the changed ranges) → confirm it's really caused by the change, not old code.
+- Its line is outside the diff (`git diff -U0 "$BASE_SHA" "$HEAD_SHA" -- <file>` shows the changed ranges) → confirm it's really caused by the change, not old code.
 - It's Critical or Important → always open the cited line.
 
 For each checked finding:
@@ -196,7 +230,7 @@ Present the two verified reports under their own headings. Apart from step 4's r
 Each report may include a **Tech Debt Noticed** section: legacy problems the change didn't cause. Show it as is — it needs no verification, never counts toward a verdict, and is there so the user can open a follow-up ticket if they want. If a reviewer filed a problem in the new code as tech debt, or a legacy problem as a finding, move it to the right place.
 
 ```
-Base: origin/<BASE_BRANCH> @ <BASE_SHA> → HEAD @ <HEAD_SHA>
+Reviewed: <mode> — <BASE_SHA> → <HEAD_SHA, or "working tree"> (base branch: origin/<BASE_BRANCH>)
 Spec: <reference> — <title> (from <branch name | commits | PR | user>)
 
 ## Spec & Behaviour — SPEC VERDICT: PASS | FAIL
@@ -229,7 +263,8 @@ Write `$STATE_DIR/round-<N>.md` (create the directory if needed), so the next ru
 
 ```
 Round: <N>
-Reviewed: <BASE_SHA>..<HEAD_SHA>
+Mode: <branch | unpushed | uncommitted | unpushed+uncommitted | range>
+Reviewed: <BASE_SHA>..<HEAD_SHA>    # HEAD_SHA may be a snapshot tree id
 Ticket: <reference> (<tracker>)
 
 ## Spec findings
@@ -250,12 +285,16 @@ Ticket: <reference> (<tracker>)
 
 From round 2 on, the reviewers don't review the whole branch again. Each gets **only the fixes since the last round** and **only its own findings that were still open**. This keeps re-reviews cheap and stops the loop where every round finds something new.
 
-**Range:** from the last reviewed head to now.
+**Range:** from what the last round reviewed to now.
 ```bash
 PREV_HEAD=<HEAD_SHA from the "Reviewed:" line of the latest round file>
-git merge-base --is-ancestor "$PREV_HEAD" HEAD || echo "STOP: history rewritten since last round"
+git cat-file -e "$PREV_HEAD" 2>/dev/null || echo "STOP: last round's snapshot no longer exists"
+# only when PREV_HEAD is a commit (a snapshot tree has no history to check):
+[ "$(git cat-file -t "$PREV_HEAD" 2>/dev/null)" = commit ] && { git merge-base --is-ancestor "$PREV_HEAD" HEAD || echo "STOP: history rewritten since last round"; }
 ```
-If it prints STOP (rebase, amend, force-push), the fixes can't be isolated: tell the user and do a full review instead. Otherwise use `PREV_HEAD..HEAD` in place of `BASE_SHA..HEAD_SHA` for the range check and the diff file in step 1. An empty fix diff means nothing changed since the last round: say so and stop.
+If it prints STOP, the fixes can't be isolated: tell the user and do a full review instead. Causes: a rebase, amend or force-push since the last round, or — for a snapshot — git's cleanup having deleted it (snapshots aren't on any branch, so `git gc` can remove them after about two weeks).
+
+Otherwise set `BASE_SHA=$PREV_HEAD`, and set `HEAD_SHA` the same way as step 1 would for the current state: a snapshot if there are uncommitted changes to include (always, if the last round included them — the fixes may still be uncommitted), the current commit if not. Then run step 1's range check and diff file with these. Comparing two snapshots, or a snapshot and a commit, works the same way: the diff is exactly what changed since the last round. An empty fix diff means nothing changed: say so and stop.
 
 **Dispatch:** as in step 3, plus `[PREVIOUS_FINDINGS]` — the open and escalated findings from the latest round file, with their ids, statuses and `user:` reasons. Each reviewer gets **only its own** findings (S-ids to Spec, T-ids to Standards). The Spec reviewer still gets the ticket; the Standards reviewer still doesn't. Each template's **Re-review** section tells the reviewer what to do with them.
 
