@@ -1,0 +1,315 @@
+---
+name: requesting-code-review
+description: Use when completing tasks, implementing major features, or before merging to verify work meets requirements
+---
+
+# Requesting Code Review
+
+Dispatch two reviewer subagents in parallel to catch issues before they cascade:
+
+- **Spec & Behaviour**: does the change do what the ticket asked, and does it actually work?
+- **Standards**: is it written the way this codebase should be written?
+
+Each reviewer gets precisely crafted context — never your session's history — and only its own axis. The Standards reviewer never sees the ticket, so "but it works" can't soften its review; the Spec reviewer isn't asked about style, so style notes can't bury a missing requirement.
+
+**Core principle:** Review early, review often.
+
+## When to Request Review
+
+**Mandatory:**
+- After completing major feature
+- Before merging into the base branch
+
+**Optional but valuable:**
+- When stuck (fresh perspective)
+- Before refactoring (baseline check)
+- After fixing complex bug
+
+## How to Request
+
+**0. Full review or re-review?**
+
+Each round's verified findings are saved per branch (step 7), outside the working tree so they're never committed:
+```bash
+STATE_DIR="$(git rev-parse --git-dir)/claude-review/$(git branch --show-current | tr '/' '_')"
+ls "$STATE_DIR"/round-*.md 2>/dev/null | sort -V | tail -1   # latest round, if any
+```
+
+- **No saved round** → round 1: a **full review** (steps 1–7 as written).
+- **A saved round exists** → a **re-review**: only the fixes since that round, judged against the findings that were still open. See [Re-review rounds](#re-review-rounds). Tell the user which round this is.
+- **The user asks for a full review** ("review everything again", the ticket changed, a big rework) → ignore the saved rounds, delete `$STATE_DIR`, and start at round 1.
+
+**1. Get the range and write the diff to a file:**
+
+Take the base branch from the repo's remote, not a hardcoded `main` — it varies between projects. Review the whole branch against the remote copy (the local base branch is often stale; the merge-base also excludes anything merged in from it):
+```bash
+BASE_BRANCH=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+# origin/HEAD missing locally? `git remote set-head origin --auto` sets it, then re-run the line above
+git fetch origin "$BASE_BRANCH" -q
+BASE_SHA=$(git merge-base "origin/$BASE_BRANCH" HEAD)
+HEAD_SHA=$(git rev-parse HEAD)
+```
+If the user says the change targets a different branch than the default (e.g. a PR into `development`), use that branch instead. Say which base you used in the report.
+
+Before dispatching, confirm the range is valid and non-empty — a bad ref or empty diff should fail here, not inside the reviewers (an empty diff tends to come back as a false "looks clean"):
+```bash
+[ -n "$BASE_SHA" ] && [ -n "$(git diff --stat $BASE_SHA..$HEAD_SHA)" ] || echo "STOP: bad base or empty diff"
+```
+If it prints STOP, fix the base before going further.
+
+Write the diff to a temp file. Never paste it into the conversation — the coordinator only needs the stat; the reviewers read the file:
+```bash
+TMP=$(mktemp -d)
+git diff "$BASE_SHA..$HEAD_SHA" > "$TMP/review.diff"
+git diff --stat "$BASE_SHA..$HEAD_SHA"
+```
+Both reviewers read the same file, so they review the same snapshot even if the branch moves while they work.
+
+**2. Get the spec (the ticket):**
+
+Fetch it in this session, not inside the reviewer. On a re-review, reuse the ticket key from the latest round file and skip the search.
+
+**a. Which tracker.** If the repo has a `.claude/review.md` with a `tracker:` line (`jira`, `github`, or `none`), use it and skip the guessing below. Otherwise infer it from the reference you find in (b).
+
+**b. Find the reference**, stopping at the first place that has one:
+
+1. **Branch name**
+   ```bash
+   git branch --show-current
+   ```
+2. **Commit messages on the branch**
+   ```bash
+   git log --format='%s%n%b' "$BASE_SHA..$HEAD_SHA"
+   ```
+3. **The branch's open PR**, on GitHub only (`gh` installed and `origin` points to github.com):
+   ```bash
+   gh pr view --json number,title,body,closingIssuesReferences 2>/dev/null
+   ```
+
+What counts as a reference:
+- **Jira-style key** — `[A-Z][A-Z0-9]+-[0-9]+`, e.g. `DEV-17004`, `BOMI-12`. Ignore look-alikes that aren't tickets (`UTF-8`, `SHA-256`, `ISO-8859`); a key that fails to fetch is discarded, not reported.
+- **GitHub issue** (only when `origin` is on github.com) — `#123` or `Closes #123` in commits/PR, an issue in the PR's `closingIssuesReferences`, or a leading number in the branch name (`123-fix-login`, `issue-123`, `feature/123-…`).
+
+If one place has several different references, list them and ask the user which one the change is for.
+
+**c. Fetch it:**
+
+| Reference | Fetch with |
+|---|---|
+| Jira key | Atlassian `getJiraIssue` |
+| GitHub issue | `gh issue view <n> --json title,body,comments` |
+
+Keep the title, description, acceptance criteria, any comments that change the scope, and the subtasks and linked tickets (titles only) if the tracker returns them.
+
+From what you read, write two lists to go with the ticket text:
+
+```
+In scope:
+1. <each thing the ticket asks for, one per line — acceptance criteria if it has them, otherwise drawn from the description and scope-changing comments>
+
+Out of scope:
+- <each thing the ticket excludes, with where that came from>
+```
+
+- **In scope** is what the Spec reviewer checks requirement by requirement. Keep the ticket's wording; don't add requirements the ticket doesn't state.
+- **Out of scope** comes only from the ticket: an explicit "out of scope" / "não inclui" section, comments moving part of the work elsewhere ("fica para outro card"), and subtasks or linked tickets that cover a part of it. Note the source for each, e.g. `screen B — moved to DEV-123 (comment, 12/03)`.
+- If the ticket excludes nothing, write `Out of scope: not stated`. Don't infer exclusions yourself.
+- Report what the ticket says, not your opinion of the change — this is input for the reviewer, not a judgement.
+
+**d. Show what you found before dispatching:** one line, e.g. `Spec: DEV-17004 — <title> (from branch name)`. A GitHub number guessed from the branch name is the one ambiguous case: confirm it with the user before reviewing, since `123` in a branch name may not be an issue at all.
+
+**e. Fallbacks:**
+- No reference anywhere → ask the user for the ticket key or link.
+- Reference found but the tracker's tool isn't available here (no Atlassian connection, no `gh`), the fetch fails, or the tracker is something else (Linear, GitLab, Trello…) → ask the user to paste the ticket text.
+- No ticket exists (or `tracker: none`) → ask for a one-paragraph description of what the change should do, and use that as the spec.
+
+Record the reference and where it came from; it goes in the report header and the round file.
+
+**3. Dispatch both reviewers in parallel:**
+
+First, collect the Standards reviewer's sources. Three layers, highest priority first — a higher layer overrides a lower one where they conflict:
+
+| Layer | Source | Used |
+|---|---|---|
+| 1. Project notes | the `## Standards` section of `.claude/review.md` in the repo (same optional file as `tracker:`) | when present |
+| 2. Repo docs | `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `STYLEGUIDE.md`, `CLAUDE.md`, `AGENTS.md` — at the root, in `.github/` or `docs/`, plus any `CLAUDE.md`/`AGENTS.md` in a folder containing a changed file | when found |
+| 3. Baseline | this skill's [standards.md](standards.md) | **always** |
+
+```bash
+# repo docs: root, .github/, docs/
+git ls-files | grep -iE '^(\.github/|docs/)?(CODING_STANDARDS|CONTRIBUTING|STYLEGUIDE|STYLE_GUIDE|CLAUDE|AGENTS)\.md$'
+# nested CLAUDE.md / AGENTS.md in folders on the path to a changed file
+git diff --name-only "$BASE_SHA..$HEAD_SHA" | while read -r f; do
+  d=$(dirname "$f"); while [ "$d" != "." ]; do
+    for n in CLAUDE.md AGENTS.md; do [ -f "$d/$n" ] && echo "$d/$n"; done; d=$(dirname "$d")
+  done
+done | sort -u
+```
+
+Don't read these files yourself — pass their paths and let the reviewer read them. Use absolute paths, and the baseline's absolute path from this skill's base directory. Tell the user which sources were found, in one line (e.g. `Standards: CONTRIBUTING.md, baseline`). Finding no repo docs is normal: the baseline still applies.
+
+Then issue both `general-purpose` subagent calls in the same message, in the foreground:
+
+| Reviewer | Template | Gets |
+|---|---|---|
+| Spec & Behaviour | [spec-reviewer.md](spec-reviewer.md) | diff file, SHAs, ticket text, context (if any) |
+| Standards | [standards-reviewer.md](standards-reviewer.md) | diff file, SHAs, the standards sources by layer |
+
+**Placeholders:**
+- `[DIFF_FILE]` - Path to `$TMP/review.diff` from step 1 (both)
+- `[BASE_SHA]` / `[HEAD_SHA]` - From step 1 (both)
+- `[TICKET]` - The ticket key, its text, and the In scope / Out of scope lists from step 2 (Spec reviewer only)
+- `[CONTEXT]` - Spec reviewer only. Facts the reviewer can't see in the ticket or the diff and would otherwise report wrongly — e.g. "part 1 of 2; the screen changes come in another PR", "the column was created manually; the migration is in a separate task", "depends on PR #123". **Never** a summary of what the code does, how it was done, or a claim that it works: that's the author's view of the change, and judging the change without it is the point of an isolated reviewer. Usually "None".
+- `[STANDARDS_SOURCES]` - The source paths grouped by layer (Standards reviewer only), e.g.
+  ```
+  1. Project notes: /repo/.claude/review.md (## Standards section only)
+  2. Repo docs: /repo/CONTRIBUTING.md, /repo/api/CLAUDE.md
+  3. Baseline: /home/<user>/.claude/skills/requesting-code-review/standards.md
+  ```
+  Omit an empty layer; the baseline is always there.
+- `[PREVIOUS_FINDINGS]` - Re-review only: that reviewer's open/escalated findings from the latest round file. Round 1: "None — this is a full review."
+
+Never give the Standards reviewer the ticket, the context, or the Spec reviewer's output. Never give either reviewer your own summary or opinion of the change.
+
+**4. Verify the findings before showing them:**
+
+Reviewers can be confidently wrong: a wrong line, a line outside the change, code that isn't there. Treat each report as unconfirmed until checked. This is not a re-review — open only the lines the reviewers point at.
+
+Check a finding when any of these is true:
+- It has no `file:line` → search the code for what it describes.
+- Its line is outside the diff (`git diff -U0 $BASE_SHA..$HEAD_SHA -- <file>` shows the changed ranges) → confirm it's really caused by the change, not old code.
+- It's Critical or Important → always open the cited line.
+
+For each checked finding:
+- **Holds up** → keep it, correcting the location if the reviewer had it wrong.
+- **Doesn't hold up** (the code isn't there, or isn't what the reviewer described) → remove it.
+- **Can't tell from the code alone** → keep it, marked "unverified".
+
+Findings the reviewers themselves marked as suspicions stay suspicions: never present one as a confirmed issue, and don't let a suspicion alone set a FAIL verdict unless you confirmed it here.
+
+If removals leave a report with no Critical or Important issues, update its verdict line (FAIL → PASS, ISSUES → PASS). Below the reports, list what you removed, one line each with the reason, so nothing disappears silently.
+
+**5. Aggregate:**
+
+Present the two verified reports under their own headings. Apart from step 4's removals and corrections, keep them as the reviewers wrote them. Do **not** merge, dedupe or re-rank findings across them.
+
+Each report may include a **Tech Debt Noticed** section: legacy problems the change didn't cause. Show it as is — it needs no verification, never counts toward a verdict, and is there so the user can open a follow-up ticket if they want. If a reviewer filed a problem in the new code as tech debt, or a legacy problem as a finding, move it to the right place.
+
+```
+Base: origin/<BASE_BRANCH> @ <BASE_SHA> → HEAD @ <HEAD_SHA>
+Spec: <reference> — <title> (from <branch name | commits | PR | user>)
+
+## Spec & Behaviour — SPEC VERDICT: PASS | FAIL
+[report]
+
+## Standards — STANDARDS VERDICT: PASS | ISSUES
+[report]
+
+## Removed in verification
+[One line each: the finding and why it didn't hold up, or "None"]
+
+## Ready to merge? Yes | With fixes | No
+```
+
+The merge verdict is a fixed rule, not a judgement across the reports:
+- **No** — any Critical issue in either report
+- **With fixes** — no Critical, but any Important issue in either report
+- **Yes** — only Minor issues, or none
+
+**6. Act on feedback:**
+- Fix Critical issues immediately
+- Fix Important issues before proceeding
+- Note Minor issues for later
+- Push back if a reviewer is wrong (with reasoning) — the reason is saved with the finding and the reviewer sees it next round
+- If the Standards reviewer lists Missing Standards, offer to add the rule where it belongs: the repo's docs or `.claude/review.md` if it's specific to this project, the baseline only if it holds in any codebase
+
+**7. Save the round:**
+
+Write `$STATE_DIR/round-<N>.md` (create the directory if needed), so the next run can re-review instead of starting over:
+
+```
+Round: <N>
+Reviewed: <BASE_SHA>..<HEAD_SHA>
+Ticket: <reference> (<tracker>)
+
+## Spec findings
+- S1 [Critical] file:line — <finding> | status: open | disputed: 0 | user: <pushback reason, or empty>
+- S2 ...
+
+## Standards findings
+- T1 [Important] file:line — <finding> | status: open | disputed: 0 | user: ...
+```
+
+- Save only verified findings (after step 4), not removed ones, suspicions-turned-false, or Tech Debt Noticed.
+- Give every finding a stable id: `S<n>` for Spec, `T<n>` for Standards. Ids carry over between rounds; new findings get the next free number.
+- Status is one of `open`, `resolved`, `escalated`, `accepted` (the user decided to keep the code as is after an escalation).
+- If the user pushes back on a finding during this session, record their reason in `user:` before saving.
+- `disputed` counts the re-review rounds in which the reviewer kept a finding open despite a `user:` reason. When a reviewer returns STILL OPEN for a finding that already had a `user:` reason, add 1. At 2, the finding becomes ESCALATE.
+
+## Re-review rounds
+
+From round 2 on, the reviewers don't review the whole branch again. Each gets **only the fixes since the last round** and **only its own findings that were still open**. This keeps re-reviews cheap and stops the loop where every round finds something new.
+
+**Range:** from the last reviewed head to now.
+```bash
+PREV_HEAD=<HEAD_SHA from the "Reviewed:" line of the latest round file>
+git merge-base --is-ancestor "$PREV_HEAD" HEAD || echo "STOP: history rewritten since last round"
+```
+If it prints STOP (rebase, amend, force-push), the fixes can't be isolated: tell the user and do a full review instead. Otherwise use `PREV_HEAD..HEAD` in place of `BASE_SHA..HEAD_SHA` for the range check and the diff file in step 1. An empty fix diff means nothing changed since the last round: say so and stop.
+
+**Dispatch:** as in step 3, plus `[PREVIOUS_FINDINGS]` — the open and escalated findings from the latest round file, with their ids, statuses and `user:` reasons. Each reviewer gets **only its own** findings (S-ids to Spec, T-ids to Standards). The Spec reviewer still gets the ticket; the Standards reviewer still doesn't. Each template's **Re-review** section tells the reviewer what to do with them.
+
+**Verdict per earlier finding** (the reviewer returns one per id):
+- **RESOLVED** — the fix addresses it.
+- **STILL OPEN** — not addressed, or only partly. The reviewer says what's still missing, without repeating its earlier wording.
+- **ESCALATE** — the reviewer still holds its position, the user disagrees (`user:` reason given), and this is the second round of that disagreement (`disputed` reaches 2 — the coordinator counts this, not the reviewer). It's a decision for the user, not another round.
+
+**New findings** are allowed only in lines the fix diff changed — a regression the fix introduced. Problems elsewhere in the branch that the first round didn't raise are out of scope for a re-review; if one is serious, the reviewer lists it under Not Verified as "outside this round's scope" so the user can ask for a full review.
+
+**Verification and report:** step 4 applies to new findings and to every STILL OPEN Critical or Important finding. In the report, show each earlier finding with its id and verdict, then any new findings. For each ESCALATE, show the reviewer's position and the user's reason side by side and ask the user to decide: fix it (status stays `open`) or keep the code (status becomes `accepted`, and it stops coming back).
+
+**Merge verdict:** same rule as step 5, counting STILL OPEN and new findings. `accepted` and RESOLVED don't count. An unresolved ESCALATE counts as its original severity until the user decides.
+
+## The per-project file (optional)
+
+A repo can hold a `.claude/review.md` to tune the review for that project. Both parts are optional; without the file, the skill guesses the tracker and uses the repo docs plus the baseline.
+
+```markdown
+tracker: jira        # jira | github | none — skips the tracker guessing in step 2
+
+## Standards
+- Rules for this project that its docs don't state, one per line.
+  They override the repo docs and the baseline where they conflict.
+```
+
+If it shouldn't be committed to the project, keep it out of git locally by adding `.claude/review.md` to `.git/info/exclude`.
+
+## Common Rationalizations
+
+| Excuse | Reality |
+|--------|---------|
+| "I'll just review the diff myself instead of dispatching reviewers" | You're the coordinator — reviewing the diff inline burns the context window you need to keep driving the work. Dispatch the reviewers: the diff and the evaluation live in their context, and only the findings come back to you. |
+| "The reviewer needs my whole session history to understand the change" | Hand it precisely crafted context, never your session's history. That keeps the reviewer on the work product, not your thought process. |
+| "One reviewer covering both is enough for a small change" | The split is what stops clean code from hiding a wrong implementation. Small diffs make both reviews cheap; keep both. |
+| "The Standards reviewer would do better with the ticket" | It would grade on intent instead of the code. Keep it blind to the spec. |
+| "A quick summary of what I built will help the reviewer" | It tells the reviewer where to look and what to accept. The ticket says what should be done, the diff shows what was done — the summary is your claim about the second, which is what the review is testing. |
+
+## Red Flags
+
+**Never:**
+- Skip review because "it's simple"
+- Ignore Critical issues
+- Proceed with unfixed Important issues
+- Argue with valid technical feedback
+- Let one report's verdict override the other's
+- Show a Critical or Important finding you haven't checked against the code
+- Re-review the whole diff yourself during verification — check only what the reviewers cite
+- Paste the diff into the conversation — it goes in the temp file
+- Hardcode `main` as the base — read it from `origin/HEAD`
+- Re-review the whole branch in round 2+ unless the user asked for a full review
+- Send a finding into a third round of disagreement — escalate it to the user
+
+**If a reviewer is wrong:**
+- Push back with technical reasoning
+- Show code/tests that prove it works
+- Request clarification
