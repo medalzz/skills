@@ -75,7 +75,7 @@ It doesn't open a second PR if the branch already has one, and never merges, app
 
 Credentials it needs to open the PR itself:
 - **GitHub:** `gh` logged in, or a `GITHUB_TOKEN` variable.
-- **Bitbucket:** `BITBUCKET_EMAIL` and `BITBUCKET_TOKEN` variables (Bitbucket > Personal settings > API tokens).
+- **Bitbucket:** the Atlassian connection (MCP) with Bitbucket access, or `BITBUCKET_EMAIL` and `BITBUCKET_TOKEN` variables (Bitbucket > Personal settings > API tokens).
 
 Without them it still pushes and writes the description, and gives you the link to open the PR by hand.
 

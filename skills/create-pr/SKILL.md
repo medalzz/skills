@@ -174,7 +174,16 @@ curl -s -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H 'Accept: application
 
 ### Bitbucket Cloud
 
-Credentials: `BITBUCKET_EMAIL` and `BITBUCKET_TOKEN` (an API token from Bitbucket > Personal settings > API tokens), or the files named by `credentials:` in the project file. Never print the token or put it in a message, log or commit.
+**First choice: the Atlassian connection (MCP),** if this session has one with Bitbucket access. Check with `getAccessibleAtlassianResources`: a `bitbucket` product with `read-write` access means you can use it. If the connection exposes operations through `discover`, look up each one there first and call it through the matching execute tool (`executeRead` / `executeWrite`) with the `cloudId`; never guess an operation name.
+
+1. **Existing PR:** `listBitbucketRepoPullRequests` with `workspaceId: $OWNER`, `repoId: $REPO`, `state: OPEN`, `q: source.branch.name="$BRANCH"`. If one comes back, report its URL and stop.
+2. **Create:** `createBitbucketRepoPullRequest` with `workspaceId: $OWNER`, `repoId: $REPO`, `title: $TITLE`, `sourceBranch: $BRANCH`, `targetBranch: $BASE` (always pass it — never rely on the repo's default), `description`: the contents of `$TMP/pr-description.md`, `closeSourceBranch: true`.
+
+The connection also offers merge, decline and approve. This skill never uses them.
+
+If there's no connection, it has no Bitbucket access, or a call fails with a permission error, fall back to the API token below. A failure for any other reason follows "Creation failed" — check for an existing PR before trying again by either route.
+
+**Fallback: the Bitbucket API with a token.** Credentials: `BITBUCKET_EMAIL` and `BITBUCKET_TOKEN` (an API token from Bitbucket > Personal settings > API tokens), or the files named by `credentials:` in the project file. Never print the token or put it in a message, log or commit.
 
 ```bash
 API=https://api.bitbucket.org/2.0
@@ -196,7 +205,7 @@ curl -s -u "$BITBUCKET_EMAIL:$BITBUCKET_TOKEN" -X POST -H 'Content-Type: applica
 
 Build the JSON with Python, never by hand in a heredoc: the description has quotes, backticks and newlines that break hand-written JSON.
 
-### No credentials, or another host
+### No connection or credentials, or another host
 
 Don't fail. The branch is pushed; give the user:
 - the description file path, and the title;
