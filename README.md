@@ -1,0 +1,115 @@
+# skills I created just so that I don't have to prompt what I want all the time
+
+| Skill | What it does |
+|---|---|
+| `commit` | Atomic commits — one per logical unit — following the project's message pattern, with checks for debug leftovers, secrets and files that shouldn't be committed. |
+| `create-pr` | Pushes the branch and opens a pull request on GitHub or Bitbucket, titled `Merge <branch> to <base>`, with a short Cause / Fix description. |
+| `review` | Reviews the branch with two independent reviewers: one checks it against the ticket and for bugs, the other against the project's coding standards. |
+
+## Installation
+
+### Claude
+
+Run inside Claude:
+
+```
+/plugin marketplace add git@github.com:medalzz/skills.git
+/plugin install skills@medalzz
+```
+
+To update later:
+
+```
+/plugin marketplace update medalzz
+```
+
+### Codex
+
+Run in the terminal (not inside a Codex chat):
+
+```bash
+codex plugin marketplace add git@github.com:medalzz/skills.git
+codex plugin add skills@medalzz
+```
+
+To update later:
+
+```bash
+codex plugin marketplace upgrade medalzz
+```
+
+> When publishing changes, bump `version` in both `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`, so installs pick up the new version.
+
+## Usage
+
+Ask in plain words — "commit this", "open the PR", "review my branch" — and the agent picks the right skill. To call one explicitly:
+
+| | Claude Code | Codex |
+|---|---|---|
+| Commit | `/skills:commit` | `$commit` |
+| Pull request | `/skills:create-pr` | `$create-pr` |
+| Code review | `/skills:review` | `$review` |
+
+### `commit`
+
+Run it with uncommitted changes in the working tree. It:
+
+1. Finds the message pattern: the project's `.agents/commit.md`, else the pattern most recent commits follow, else Conventional Commits.
+2. Groups the changes into logical units and orders them so each commit leaves the code working.
+3. Checks each unit for debug leftovers, secrets, `.env`/build/IDE files, conflict markers and syntax errors — and stops if it finds any.
+4. Commits each unit without asking, then reports the SHAs and what it left uncommitted on purpose.
+
+It never uses `git add .`, never pushes, never amends and never skips hooks.
+
+### `create-pr`
+
+Run it on a branch with its commits are done. It:
+
+1. Finds the base branch (`base:` in `.agents/pr.md`, else the remote's default branch) and the ticket key in the branch name.
+2. Reads the branch's diff and runs the same checks as `commit`, plus conflicts with the base.
+3. Pushes the branch (never force-pushes) and opens the PR, titled `Merge <branch> to <base>`, with a short description:
+   - bug fix: **Cause** (what the error is) and **Fix** (what was changed);
+   - anything else: **Context** and **Change**.
+
+It doesn't open a second PR if the branch already has one, and never merges, approves or closes PRs.
+
+Credentials it needs to open the PR itself:
+- **GitHub:** `gh` logged in, or a `GITHUB_TOKEN` variable.
+- **Bitbucket:** `BITBUCKET_EMAIL` and `BITBUCKET_TOKEN` variables (Bitbucket > Personal settings > API tokens).
+
+Without them it still pushes and writes the description, and gives you the link to open the PR by hand.
+
+### `review`
+
+Run it before merging. By default it reviews the whole branch against the base branch; on the base branch itself it offers to review unpushed commits and/or uncommitted changes.
+
+1. Finds the ticket (Jira key or GitHub issue in the branch name, commits or PR) and reads it. If it can't, it asks you for the key, the text, or a short description.
+2. Collects the coding standards: `.agents/review.md`, the repo's docs (`CONTRIBUTING.md`, `CLAUDE.md`, `AGENTS.md`, ...), and the skill's own baseline rules.
+3. Runs both reviewers in parallel, double-checks their findings, and reports in the terminal: verdict per reviewer, issues by severity, and whether it's ready to merge.
+
+After you fix the findings, run it again: it reviews only the fixes and says which findings are resolved.
+
+## Per-project settings (optional)
+
+Each skill reads an optional file in the project's `.agents/` folder. Without it, the skills work out the pattern from the repo itself.
+
+| File | Used by | What goes in it |
+|---|---|---|
+| `.agents/commit.md` | `commit` | Message format, language, scopes, types, extra checks |
+| `.agents/pr.md` | `create-pr` | Base branch, title, language, ticket link, description template, extra checks |
+| `.agents/review.md` | `review` | Ticket tracker (`jira`, `github`, `none`) and project coding standards |
+
+Example `.agents/commit.md`:
+
+```markdown
+format: [{user}][{ticket}] {type}({scope}): {description}
+format_no_ticket: [{user}] {type}({scope}): {description}
+language: Portuguese (pt-BR)
+tracker: jira
+footer: Refs {ticket}
+
+## Checks
+- A database schema change includes its migration in the same commit.
+```
+
+Each skill's `SKILL.md` (under `skills/`) describes its file's full format. To keep a file out of the project's repo, add it to `.git/info/exclude`.
