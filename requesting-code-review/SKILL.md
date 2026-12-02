@@ -103,7 +103,7 @@ Both reviewers read the same file, so they review the same snapshot even if the 
 
 Fetch it in this session, not inside the reviewer. On a re-review, reuse the ticket key from the latest round file and skip the search.
 
-**a. Which tracker.** If the repo has a `.claude/review.md` with a `tracker:` line (`jira`, `github`, or `none`), use it and skip the guessing below. Otherwise infer it from the reference you find in (b).
+**a. Which tracker.** If the repo has a `.agents/review.md` with a `tracker:` line (`jira`, `github`, or `none`), use it and skip the guessing below. Otherwise infer it from the reference you find in (b).
 
 **b. Find the reference**, stopping at the first place that has one:
 
@@ -165,7 +165,7 @@ First, collect the Standards reviewer's sources. Three layers, highest priority 
 
 | Layer | Source | Used |
 |---|---|---|
-| 1. Project notes | the `## Standards` section of `.claude/review.md` in the repo (same optional file as `tracker:`) | when present |
+| 1. Project notes | the `## Standards` section of `.agents/review.md` in the repo (same optional file as `tracker:`) | when present |
 | 2. Repo docs | `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `STYLEGUIDE.md`, `CLAUDE.md`, `AGENTS.md` — at the root, in `.github/` or `docs/`, plus any `CLAUDE.md`/`AGENTS.md` in a folder containing a changed file | when found |
 | 3. Baseline | this skill's [standards.md](standards.md) | **always** |
 
@@ -196,7 +196,7 @@ Then issue both `general-purpose` subagent calls in the same message, in the for
 - `[CONTEXT]` - Spec reviewer only. Facts the reviewer can't see in the ticket or the diff and would otherwise report wrongly — e.g. "part 1 of 2; the screen changes come in another PR", "the column was created manually; the migration is in a separate task", "depends on PR #123". **Never** a summary of what the code does, how it was done, or a claim that it works: that's the author's view of the change, and judging the change without it is the point of an isolated reviewer. Usually "None".
 - `[STANDARDS_SOURCES]` - The source paths grouped by layer (Standards reviewer only), e.g.
   ```
-  1. Project notes: /repo/.claude/review.md (## Standards section only)
+  1. Project notes: /repo/.agents/review.md (## Standards section only)
   2. Repo docs: /repo/CONTRIBUTING.md, /repo/api/CLAUDE.md
   3. Baseline: /home/<user>/.claude/skills/requesting-code-review/standards.md
   ```
@@ -255,7 +255,7 @@ The merge verdict is a fixed rule, not a judgement across the reports:
 - Fix Important issues before proceeding
 - Note Minor issues for later
 - Push back if a reviewer is wrong (with reasoning) — the reason is saved with the finding and the reviewer sees it next round
-- If the Standards reviewer lists Missing Standards, offer to add the rule where it belongs: the repo's docs or `.claude/review.md` if it's specific to this project, the baseline only if it holds in any codebase
+- If the Standards reviewer lists Missing Standards, offer to add the rule where it belongs: the repo's docs or `.agents/review.md` if it's specific to this project, the baseline only if it holds in any codebase
 
 **7. Save the round:**
 
@@ -311,7 +311,7 @@ Otherwise set `BASE_SHA=$PREV_HEAD`, and set `HEAD_SHA` the same way as step 1 w
 
 ## The per-project file (optional)
 
-A repo can hold a `.claude/review.md` to tune the review for that project. Both parts are optional; without the file, the skill guesses the tracker and uses the repo docs plus the baseline.
+A repo can hold a `.agents/review.md` to tune the review for that project. Both parts are optional; without the file, the skill guesses the tracker and uses the repo docs plus the baseline.
 
 ```markdown
 tracker: jira        # jira | github | none — skips the tracker guessing in step 2
@@ -321,7 +321,7 @@ tracker: jira        # jira | github | none — skips the tracker guessing in st
   They override the repo docs and the baseline where they conflict.
 ```
 
-If it shouldn't be committed to the project, keep it out of git locally by adding `.claude/review.md` to `.git/info/exclude`.
+If it shouldn't be committed to the project, keep it out of git locally by adding `.agents/review.md` to `.git/info/exclude`.
 
 ## Common Rationalizations
 

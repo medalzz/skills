@@ -1,8 +1,8 @@
 # Baseline Standards
 
-The baseline layer: applies to every project. The repo's own docs and the project's `.claude/review.md` are layered on top and override anything here they conflict with.
+The baseline layer: applies to every project. The repo's own docs and the project's `.agents/review.md` are layered on top and override anything here they conflict with.
 
-Only add rules that hold in any codebase. A rule that's true for one project belongs in that project's docs or its `.claude/review.md`.
+Only add rules that hold in any codebase. A rule that's true for one project belongs in that project's docs or its `.agents/review.md`.
 
 ## Part 1 — Baseline rules
 

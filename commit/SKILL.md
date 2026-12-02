@@ -1,6 +1,6 @@
 ---
 name: commit
-description: 'Make atomic commits that follow the project''s message pattern — one commit per logical unit, with pre-commit checks (debug leftovers, secrets, files that shouldn''t be committed). The pattern comes from the project''s `.claude/commit.md`, else from its recent history, else Conventional Commits. Use when the user asks to commit ("commit this", "make the commits", "commit what I did") or finishes a change and wants it recorded. Once invoked it commits without asking for confirmation. Never uses `git add .`.'
+description: 'Make atomic commits that follow the project''s message pattern — one commit per logical unit, with pre-commit checks (debug leftovers, secrets, files that shouldn''t be committed). The pattern comes from the project''s `.agents/commit.md`, else from its recent history, else Conventional Commits. Use when the user asks to commit ("commit this", "make the commits", "commit what I did") or finishes a change and wants it recorded. Once invoked it commits without asking for confirmation. Never uses `git add .`.'
 ---
 
 # Atomic Commits
@@ -13,7 +13,7 @@ Invoking this skill is the user's permission to commit. Don't ask for confirmati
 
 Use the first source that exists. Say which one you used in the final report.
 
-**a. Project file: `.claude/commit.md`** at the repo root. It wins over everything below. See "Per-project file" at the end for its format.
+**a. Project file: `.agents/commit.md`** at the repo root. It wins over everything below. See "Per-project file" at the end for its format.
 
 **b. Recent history.** If there's no project file, infer the pattern from what the team already does:
 
@@ -58,7 +58,7 @@ Run these on the files of each unit before staging. If anything fails, **tell th
 - [ ] **Files that shouldn't be committed.** `.env` and other local environment files; credential files; build output, minified bundles, dependency folders (`vendor/`, `node_modules/`) unless the repo clearly commits them on purpose (check whether earlier commits touch them); editor/IDE settings and OS files (`.DS_Store`); local logs.
 - [ ] **Merge conflict markers** (`<<<<<<<`, `=======`, `>>>>>>>`) left in a file.
 - [ ] **Syntax** of each touched file, with the language's own checker where it's installed (`php -l`, `node --check`, `python -m py_compile`, …). Skip languages with no quick checker.
-- [ ] **Project checks**: anything listed under `## Checks` in `.claude/commit.md`.
+- [ ] **Project checks**: anything listed under `## Checks` in `.agents/commit.md`.
 
 Quick search over what will be committed:
 
@@ -142,7 +142,7 @@ When done, report:
 
 ## Per-project file
 
-Optional: `.claude/commit.md` at the repo root. Everything in it is optional; anything missing falls back to history, then the default. To keep it out of the repo, add `.claude/commit.md` to `.git/info/exclude`.
+Optional: `.agents/commit.md` at the repo root. Everything in it is optional; anything missing falls back to history, then the default. To keep it out of the repo, add `.agents/commit.md` to `.git/info/exclude`.
 
 ```markdown
 # Commit pattern
