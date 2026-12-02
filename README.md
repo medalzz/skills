@@ -5,6 +5,7 @@
 | `commit` | Atomic commits — one per logical unit — following the project's message pattern, with checks for debug leftovers, secrets and files that shouldn't be committed. |
 | `create-pr` | Pushes the branch and opens a pull request on GitHub or Bitbucket, titled `Merge <branch> to <base>`, with a short Cause / Fix description. |
 | `review` | Reviews the branch with two independent reviewers: one checks it against the ticket and for bugs, the other against the project's coding standards. |
+| `spec-review` | Shortcut for `review` with only the ticket/bugs reviewer — cheaper, for checking a card is done. |
 
 ## Installation
 
@@ -49,6 +50,7 @@ Ask in plain words — "commit this", "open the PR", "review my branch" — and 
 | Commit | `/skills:commit` | `$commit` |
 | Pull request | `/skills:create-pr` | `$create-pr` |
 | Code review | `/skills:review` | `$review` |
+| Spec-only review | `/skills:spec-review` | `$spec-review` |
 
 ### `commit`
 
@@ -88,6 +90,8 @@ Run it before merging. By default it reviews the whole branch against the base b
 3. Runs both reviewers in parallel, double-checks their findings, and reports in the terminal: verdict per reviewer, issues by severity, and whether it's ready to merge.
 
 After you fix the findings, run it again: it reviews only the fixes and says which findings are resolved.
+
+To run only one reviewer, ask for it: "review spec" (or the `spec-review` skill) checks only against the ticket; "review standards" checks only the coding standards. The report says which reviewer was skipped, and the merge verdict covers only what was reviewed.
 
 ## Per-project settings (optional)
 

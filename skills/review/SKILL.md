@@ -1,6 +1,6 @@
 ---
 name: review
-description: Use when completing tasks, implementing major features, or before merging to verify work meets requirements
+description: Use when completing tasks, implementing major features, or before merging to verify work meets requirements. Runs two independent reviewers (spec & behaviour, standards); "review spec" or "review standards" runs only one of them.
 ---
 
 # Requesting Code Review
@@ -13,6 +13,20 @@ Dispatch two reviewer subagents in parallel to catch issues before they cascade:
 Each reviewer gets precisely crafted context — never your session's history — and only its own axis. The Standards reviewer never sees the ticket, so "but it works" can't soften its review; the Spec reviewer isn't asked about style, so style notes can't bury a missing requirement.
 
 **Core principle:** Review early, review often.
+
+## Scope
+
+By default both reviewers run (**full**). The user can narrow it:
+
+| Scope | Asked as | Runs |
+|---|---|---|
+| `full` | "review", "review my branch" | both reviewers |
+| `spec` | "review spec", "check it against the ticket", or the `spec-review` skill | Spec & Behaviour only |
+| `standards` | "review standards", "check the code style/conventions" | Standards only |
+
+Only the user narrows the scope — never narrow it yourself to save time or because the change looks small. Record the scope: it goes in the report header and the round file. Everything below applies to every scope, skipping what belongs to a reviewer that isn't running:
+- `standards` skips step 2 (no ticket is needed).
+- `spec` skips collecting the standards sources in step 3.
 
 ## When to Request Review
 
@@ -99,7 +113,7 @@ git diff --stat "$BASE_SHA" "$HEAD_SHA"
 ```
 Both reviewers read the same file, so they review the same snapshot even if the branch or the files change while they work.
 
-**2. Get the spec (the ticket):**
+**2. Get the spec (the ticket):** (skip when the scope is `standards`)
 
 Fetch it in this session, not inside the reviewer. On a re-review, reuse the ticket key from the latest round file and skip the search.
 
@@ -159,9 +173,9 @@ Out of scope:
 
 Record the reference and where it came from; it goes in the report header and the round file.
 
-**3. Dispatch both reviewers in parallel:**
+**3. Dispatch the reviewers in the scope (both in parallel for `full`):**
 
-First, collect the Standards reviewer's sources. Three layers, highest priority first — a higher layer overrides a lower one where they conflict:
+First, if the Standards reviewer runs, collect its sources. Three layers, highest priority first — a higher layer overrides a lower one where they conflict:
 
 | Layer | Source | Used |
 |---|---|---|
@@ -182,7 +196,7 @@ done | sort -u
 
 Don't read these files yourself — pass their paths and let the reviewer read them. Use absolute paths, and the baseline's absolute path from this skill's base directory. Tell the user which sources were found, in one line (e.g. `Standards: CONTRIBUTING.md, baseline`). Finding no repo docs is normal: the baseline still applies.
 
-Then issue both `general-purpose` subagent calls in the same message, in the foreground:
+Then issue one `general-purpose` subagent call per reviewer in the scope — for `full`, both in the same message — in the foreground. Even a single reviewer runs as a subagent: its value is judging the change without this session's history.
 
 | Reviewer | Template | Gets |
 |---|---|---|
@@ -225,13 +239,14 @@ If removals leave a report with no Critical or Important issues, update its verd
 
 **5. Aggregate:**
 
-Present the two verified reports under their own headings. Apart from step 4's removals and corrections, keep them as the reviewers wrote them. Do **not** merge, dedupe or re-rank findings across them.
+Present the verified reports under their own headings. Apart from step 4's removals and corrections, keep them as the reviewers wrote them. Do **not** merge, dedupe or re-rank findings across them.
 
 Each report may include a **Tech Debt Noticed** section: legacy problems the change didn't cause. Show it as is — it needs no verification, never counts toward a verdict, and is there so the user can open a follow-up ticket if they want. If a reviewer filed a problem in the new code as tech debt, or a legacy problem as a finding, move it to the right place.
 
 ```
 Reviewed: <mode> — <BASE_SHA> → <HEAD_SHA, or "working tree"> (base branch: origin/<BASE_BRANCH>)
-Spec: <reference> — <title> (from <branch name | commits | PR | user>)
+Scope: <full | spec | standards>
+Spec: <reference> — <title> (from <branch name | commits | PR | user>)    # omit for scope standards
 
 ## Spec & Behaviour — SPEC VERDICT: PASS | FAIL
 [report]
@@ -244,6 +259,8 @@ Spec: <reference> — <title> (from <branch name | commits | PR | user>)
 
 ## Ready to merge? Yes | With fixes | No
 ```
+
+For a narrowed scope, replace the skipped reviewer's section with one line — `## Standards — not run (scope: spec)` — and qualify the merge verdict: `Ready to merge? Yes (spec only — standards not reviewed)`.
 
 The merge verdict is a fixed rule, not a judgement across the reports:
 - **No** — any Critical issue in either report
@@ -263,6 +280,7 @@ Write `$STATE_DIR/round-<N>.md` (create the directory if needed), so the next ru
 
 ```
 Round: <N>
+Scope: <full | spec | standards>
 Mode: <branch | unpushed | uncommitted | unpushed+uncommitted | range>
 Reviewed: <BASE_SHA>..<HEAD_SHA>    # HEAD_SHA may be a snapshot tree id
 Ticket: <reference> (<tracker>)
@@ -275,6 +293,7 @@ Ticket: <reference> (<tracker>)
 - T1 [Important] file:line — <finding> | status: open | disputed: 0 | user: ...
 ```
 
+- Copy the other reviewer's findings from the previous round unchanged when it didn't run this time, so nothing is lost between scopes.
 - Save only verified findings (after step 4), not removed ones, suspicions-turned-false, or Tech Debt Noticed.
 - Give every finding a stable id: `S<n>` for Spec, `T<n>` for Standards. Ids carry over between rounds; new findings get the next free number.
 - Status is one of `open`, `resolved`, `escalated`, `accepted` (the user decided to keep the code as is after an escalation).
@@ -295,6 +314,8 @@ git cat-file -e "$PREV_HEAD" 2>/dev/null || echo "STOP: last round's snapshot no
 If it prints STOP, the fixes can't be isolated: tell the user and do a full review instead. Causes: a rebase, amend or force-push since the last round, or — for a snapshot — git's cleanup having deleted it (snapshots aren't on any branch, so `git gc` can remove them after about two weeks).
 
 Otherwise set `BASE_SHA=$PREV_HEAD`, and set `HEAD_SHA` the same way as step 1 would for the current state: a snapshot if there are uncommitted changes to include (always, if the last round included them — the fixes may still be uncommitted), the current commit if not. Then run step 1's range check and diff file with these. Comparing two snapshots, or a snapshot and a commit, works the same way: the diff is exactly what changed since the last round. An empty fix diff means nothing changed: say so and stop.
+
+**Scope across rounds:** a re-review runs only the reviewers in this run's scope. If a reviewer in scope has **never run** for this unit (no earlier round had it in its scope), it gets a full review — step 1's original range and diff, `[PREVIOUS_FINDINGS]` "None — this is a full review." — while the other gets the re-review below.
 
 **Dispatch:** as in step 3, plus `[PREVIOUS_FINDINGS]` — the open and escalated findings from the latest round file, with their ids, statuses and `user:` reasons. Each reviewer gets **only its own** findings (S-ids to Spec, T-ids to Standards). The Spec reviewer still gets the ticket; the Standards reviewer still doesn't. Each template's **Re-review** section tells the reviewer what to do with them.
 
@@ -329,7 +350,7 @@ If it shouldn't be committed to the project, keep it out of git locally by addin
 |--------|---------|
 | "I'll just review the diff myself instead of dispatching reviewers" | You're the coordinator — reviewing the diff inline burns the context window you need to keep driving the work. Dispatch the reviewers: the diff and the evaluation live in their context, and only the findings come back to you. |
 | "The reviewer needs my whole session history to understand the change" | Hand it precisely crafted context, never your session's history. That keeps the reviewer on the work product, not your thought process. |
-| "One reviewer covering both is enough for a small change" | The split is what stops clean code from hiding a wrong implementation. Small diffs make both reviews cheap; keep both. |
+| "One reviewer covering both is enough for a small change" | The split is what stops clean code from hiding a wrong implementation. Small diffs make both reviews cheap; keep both. Running a single reviewer is the user's call (scope), never yours. |
 | "The Standards reviewer would do better with the ticket" | It would grade on intent instead of the code. Keep it blind to the spec. |
 | "A quick summary of what I built will help the reviewer" | It tells the reviewer where to look and what to accept. The ticket says what should be done, the diff shows what was done — the summary is your claim about the second, which is what the review is testing. |
 
