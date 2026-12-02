@@ -198,7 +198,7 @@ Then issue both `general-purpose` subagent calls in the same message, in the for
   ```
   1. Project notes: /repo/.agents/review.md (## Standards section only)
   2. Repo docs: /repo/CONTRIBUTING.md, /repo/api/CLAUDE.md
-  3. Baseline: /home/<user>/.claude/skills/requesting-code-review/standards.md
+  3. Baseline: <absolute path of this skill's directory>/standards.md
   ```
   Omit an empty layer; the baseline is always there.
 - `[PREVIOUS_FINDINGS]` - Re-review only: that reviewer's open/escalated findings from the latest round file. Round 1: "None — this is a full review."

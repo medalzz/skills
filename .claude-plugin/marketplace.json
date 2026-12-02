@@ -1,0 +1,14 @@
+{
+  "name": "medalzz",
+  "description": "Personal skills for commits, pull requests and code review, usable across projects.",
+  "owner": {
+    "name": "medalzz"
+  },
+  "plugins": [
+    {
+      "name": "skills",
+      "source": "./",
+      "description": "Atomic commits, pull requests and two-reviewer code review that follow each project's own patterns (.agents/commit.md, .agents/pr.md, .agents/review.md)."
+    }
+  ]
+}
