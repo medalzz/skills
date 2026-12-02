@@ -11,7 +11,7 @@ Invoking this skill is the user's permission to push and open the PR. Don't ask 
 
 ## Step 1 — Project settings, base and ticket
 
-**Project file.** If `.agents/pr.md` exists at the repo root, read it first. It can set the base branch, title pattern, language, ticket URL, template and extra checks, and it wins over everything below. See "Per-project file" at the end.
+**Project file.** If `.agents/pr.md` exists at the repo root, read it first. It can set the base branch, title pattern, language, ticket URL, template and extra checks — project facts only; how the PR is opened is this skill's job, and it wins over everything below. See "Per-project file" at the end.
 
 **Host and repo** from the remote:
 
@@ -147,72 +147,41 @@ Quando o Local de Entrega informado é o próprio destinatário, a busca também
 
 **Check for an existing PR first.** If the branch already has an open PR, don't create another: report its URL and offer to update its description.
 
+No API tokens: the PR is opened through a tool that's already logged in (an MCP connection or `gh`), or by the user from a link.
+
 ### GitHub
 
-With `gh` installed and logged in (`gh auth status`):
+**First choice: `gh`**, if it's installed and logged in (`gh auth status`):
 
 ```bash
 gh pr list --head "$BRANCH" --state open --json url
 gh pr create --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$TMP/pr-description.md"
 ```
 
-Without `gh`, with a token in `GITHUB_TOKEN`:
-
-```bash
-curl -s -H "Authorization: Bearer $GITHUB_TOKEN" -H 'Accept: application/vnd.github+json' \
-  "https://api.github.com/repos/$OWNER/$REPO/pulls?head=$OWNER:$BRANCH&state=open"
-
-python3 - "$TMP/pr-description.md" "$TITLE" "$BRANCH" "$BASE" > "$TMP/pr.json" <<'PY'
-import json, sys
-body, title, head, base = sys.argv[1:5]
-print(json.dumps({"title": title, "head": head, "base": base,
-                  "body": open(body, encoding="utf-8").read()}, ensure_ascii=False))
-PY
-curl -s -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H 'Accept: application/vnd.github+json' \
-  --data @"$TMP/pr.json" "https://api.github.com/repos/$OWNER/$REPO/pulls"
-```
+**Second choice: the GitHub MCP**, if the session has one (tool names vary by client, e.g. `mcp__github__*`; load deferred tools before deciding there's none). Check for an open PR from `$BRANCH` with its list-pull-requests tool, then create the PR with its create-pull-request tool: owner `$OWNER`, repo `$REPO`, title `$TITLE`, head `$BRANCH`, base `$BASE`, body from `$TMP/pr-description.md`. Use the MCP only to open the PR — never to commit or push files: commits and pushes always go through local git.
 
 ### Bitbucket Cloud
 
-**First choice: the Atlassian connection (MCP),** if this session has one with Bitbucket access. Check with `getAccessibleAtlassianResources`: a `bitbucket` product with `read-write` access means you can use it. If the connection exposes operations through `discover`, look up each one there first and call it through the matching execute tool (`executeRead` / `executeWrite`) with the `cloudId`; never guess an operation name.
+**The Atlassian connection (MCP).**
+
+How to find it:
+- Look for **any** Atlassian MCP tool in this session, not for a tool named after a Bitbucket operation. Names vary by client (`mcp__atlassian__*`, `atlassian.*`, `atlassian_*`, …). If your client lists some tools as deferred or loads them on demand, load the Atlassian ones before deciding there's no connection.
+- Call `getAccessibleAtlassianResources`. A `bitbucket` product with `read-write` access means you can use it; keep its `cloudId`.
+- The Bitbucket operations below are usually **not** listed as tools. Find each one with `discover` (e.g. "list bitbucket repository pull requests", "create bitbucket pull request") and run it with the execute tool `discover` names (`executeRead` / `executeWrite`), passing `cloudId` at the top level, not inside `inputs`. Never guess an operation name. Only if the client lists them as tools directly, call them directly.
 
 1. **Existing PR:** `listBitbucketRepoPullRequests` with `workspaceId: $OWNER`, `repoId: $REPO`, `state: OPEN`, `q: source.branch.name="$BRANCH"`. If one comes back, report its URL and stop.
 2. **Create:** `createBitbucketRepoPullRequest` with `workspaceId: $OWNER`, `repoId: $REPO`, `title: $TITLE`, `sourceBranch: $BRANCH`, `targetBranch: $BASE` (always pass it — never rely on the repo's default), `description`: the contents of `$TMP/pr-description.md`, `closeSourceBranch: true`.
 
 The connection also offers merge, decline and approve. This skill never uses them.
 
-If there's no connection, it has no Bitbucket access, or a call fails with a permission error, fall back to the API token below. A failure for any other reason follows "Creation failed" — check for an existing PR before trying again by either route.
+### No way to open it, or another host
 
-**Fallback: the Bitbucket API with a token.** Credentials: `BITBUCKET_EMAIL` and `BITBUCKET_TOKEN` (an API token from Bitbucket > Personal settings > API tokens), or the files named by `credentials:` in the project file. Never print the token or put it in a message, log or commit.
-
-```bash
-API=https://api.bitbucket.org/2.0
-Q=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(f"source.branch.name=\"{sys.argv[1]}\" AND state=\"OPEN\""))' "$BRANCH")
-curl -s -u "$BITBUCKET_EMAIL:$BITBUCKET_TOKEN" "$API/repositories/$OWNER/$REPO/pullrequests?q=$Q&fields=values.links.html.href"
-
-python3 - "$TMP/pr-description.md" "$TITLE" "$BRANCH" "$BASE" > "$TMP/pr.json" <<'PY'
-import json, sys
-body, title, src, dst = sys.argv[1:5]
-print(json.dumps({"title": title,
-                  "description": open(body, encoding="utf-8").read(),
-                  "source": {"branch": {"name": src}},
-                  "destination": {"branch": {"name": dst}},
-                  "close_source_branch": True}, ensure_ascii=False))
-PY
-curl -s -u "$BITBUCKET_EMAIL:$BITBUCKET_TOKEN" -X POST -H 'Content-Type: application/json' \
-  --data @"$TMP/pr.json" "$API/repositories/$OWNER/$REPO/pullrequests"
-```
-
-Build the JSON with Python, never by hand in a heredoc: the description has quotes, backticks and newlines that break hand-written JSON.
-
-### No connection or credentials, or another host
-
-Don't fail. The branch is pushed; give the user:
-- the description file path, and the title;
+When there's no tool that can open the PR — no Atlassian connection or no Bitbucket `read-write` access on it, no `gh` or GitHub MCP, a permission error, or a host other than GitHub/Bitbucket — don't fail. Say which case applied. The branch is pushed; give the user:
+- the title, and the description (inline, ready to paste) plus its file path;
 - the link to open the PR by hand:
   - GitHub: `https://github.com/$OWNER/$REPO/compare/$BASE...$BRANCH?expand=1`
   - Bitbucket: `https://bitbucket.org/$OWNER/$REPO/pull-requests/new?source=$BRANCH&dest=$BASE`
-- one line on how to set up credentials so next time it opens automatically.
+- one line on what to set up so next time it opens automatically (connect the Atlassian MCP with Bitbucket access, or `gh auth login`).
 
 ### Creation failed
 
@@ -243,7 +212,6 @@ title: Merge {branch} to {base}
 language: Portuguese (pt-BR)
 tracker: jira
 ticket_url: https://example.atlassian.net/browse/{ticket}
-credentials: ~/.config/example/bitbucket.email, ~/.config/example/bitbucket.token
 
 ## Checks
 - A database schema change has its migration file in the branch.

@@ -73,11 +73,11 @@ Run it on a branch with its commits are done. It:
 
 It doesn't open a second PR if the branch already has one, and never merges, approves or closes PRs.
 
-Credentials it needs to open the PR itself:
-- **GitHub:** `gh` logged in, or a `GITHUB_TOKEN` variable.
-- **Bitbucket:** the Atlassian connection (MCP) with Bitbucket access, or `BITBUCKET_EMAIL` and `BITBUCKET_TOKEN` variables (Bitbucket > Personal settings > API tokens).
+How it opens the PR:
+- **GitHub:** `gh` logged in (`gh auth login`), or a GitHub MCP connection.
+- **Bitbucket:** the Atlassian MCP connection with Bitbucket access.
 
-Without them it still pushes and writes the description, and gives you the link to open the PR by hand.
+Without any of them it still pushes and writes the description, and gives you the link to open the PR by hand.
 
 ### `review`
 
