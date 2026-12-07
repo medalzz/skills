@@ -73,7 +73,7 @@ Over the whole branch diff. If anything fails, tell the user **before pushing** 
 - [ ] **Conflicts with the base**: if git is 2.38 or newer, `git merge-tree --write-tree "origin/$BASE" HEAD` exits non-zero when merging would conflict. Report the conflicting files; don't rebase or merge on your own.
 - [ ] **Project checks**: anything listed under `## Checks` in `.agents/pr.md`.
 
-Not a blocker, but mention it in the last line of the description (see Step 5): config, deploy or credential-related files (database settings, hosts, environment) changed by the branch.
+Not a blocker: if the branch changes config, deploy or credential-related files (database settings, hosts, environment), say what has to be done about it in the optional last line of the description (see Step 5).
 
 ## Step 4 — Push
 
@@ -127,9 +127,10 @@ For anything that isn't a fix (feature, refactor, performance, config), use `###
 
 How to write it:
 - Explain it for someone who knows the system but not this bug: the screen or flow, the data involved, the cause and effect. Name the code where it helps (`id_entrega`, the function, the field) in backticks.
-- No file-by-file list, no checklist, no "how to test" section — the diff shows the files.
+- **Exactly the template's sections** — the two above, or the project template's. No other headings: no "Validation", "Tests", "Notes", "Observations", no file-by-file list, no checklist.
+- **Never describe your own process**: commands you ran (`git diff --check`, syntax checks), files or flows you read, what you confirmed or didn't test. The description is about the change, not about how you wrote it.
 - A few sentences per section. Longer only if the cause really needs it.
-- Add a last line only if the reviewer must do or know something beyond the code: a migration or SQL to run, a config change, something you couldn't verify. Otherwise nothing.
+- **Optional last line, no heading**: one plain sentence, only when the reviewer or whoever deploys must **do** something beyond merging — a migration or SQL to run, a config or environment change, a job or service to restart. Otherwise nothing.
 
 Example (Portuguese project):
 
