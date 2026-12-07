@@ -8,6 +8,7 @@
 | `spec-review` | Shortcut for `review` with only the ticket/bugs reviewer — cheaper, for checking a card is done. |
 | `commit-push` | Shortcut for `commit` followed by a push of the branch (never force-pushes). |
 | `commit-push-create-pr` | Shortcut for `commit-push` followed by `create-pr`: commit, push and open the PR in one go. |
+| `explain-to-user` | Finds why the system shows a message or behaves a certain way (usually from a support ticket) and ends with a short, plain-language message for the user explaining the cause and what to do. |
 
 ## Installation
 
@@ -55,6 +56,7 @@ Ask in plain words — "commit this", "open the PR", "review my branch" — and 
 | Spec-only review | `/skills:spec-review` | `$spec-review` |
 | Commit and push | `/skills:commit-push` | `$commit-push` |
 | Commit, push and open the PR | `/skills:commit-push-create-pr` | `$commit-push-create-pr` |
+| Explain a behaviour | `/skills:explain-to-user` | `$explain-to-user` |
 
 ### `commit`
 
@@ -100,6 +102,17 @@ Run it before merging. By default it reviews the whole branch against the base b
 After you fix the findings, run it again: it reviews only the fixes and says which findings are resolved.
 
 To run only one reviewer, ask for it: "review spec" (or the `spec-review` skill) checks only against the ticket; "review standards" checks only the coding standards. The report says which reviewer was skipped, and the merge verdict covers only what was reviewed.
+
+### `explain-to-user`
+
+Give it a ticket or a question like "what causes this message?". It:
+
+1. Reads the ticket and finds where the message or behaviour comes from in the code.
+2. Traces every condition that triggers it (with `file:line`) and says which one fits this case — and whether it's intended behaviour or a bug.
+3. Gives read-only SQL queries to confirm it, and what each result means.
+4. Once you paste the result: **the message for the user** — in the ticket's language, using only what the user sees in the system (screens, settings, record numbers), never code or SQL — then, for you, side effects of each option and a possible code fix it offers to make.
+
+It doesn't change code or data, and only comments on the ticket when you ask — saying whether the comment went out public or internal.
 
 ## Per-project settings (optional)
 
