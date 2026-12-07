@@ -6,6 +6,7 @@
 | `create-pr` | Pushes the branch and opens a pull request on GitHub or Bitbucket, titled `Merge <branch> to <base>`, with a short Cause / Fix description. |
 | `review` | Reviews the branch with two independent reviewers: one checks it against the ticket and for bugs, the other against the project's coding standards. |
 | `spec-review` | Shortcut for `review` with only the ticket/bugs reviewer — cheaper, for checking a card is done. |
+| `commit-push` | Shortcut for `commit` followed by a push of the branch (never force-pushes). |
 
 ## Installation
 
@@ -51,6 +52,7 @@ Ask in plain words — "commit this", "open the PR", "review my branch" — and 
 | Pull request | `/skills:create-pr` | `$create-pr` |
 | Code review | `/skills:review` | `$review` |
 | Spec-only review | `/skills:spec-review` | `$spec-review` |
+| Commit and push | `/skills:commit-push` | `$commit-push` |
 
 ### `commit`
 
@@ -62,6 +64,8 @@ Run it with uncommitted changes in the working tree. It:
 4. Commits each unit without asking, then reports the SHAs and what it left uncommitted on purpose.
 
 It never uses `git add .`, never pushes, never amends and never skips hooks.
+
+To commit and push in one go, use `commit-push`: it runs `commit`, then pushes the branch — only if the commit step went through, never with force, and asking first when the branch is the base branch itself.
 
 ### `create-pr`
 
