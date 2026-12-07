@@ -7,6 +7,7 @@
 | `review` | Reviews the branch with two independent reviewers: one checks it against the ticket and for bugs, the other against the project's coding standards. |
 | `spec-review` | Shortcut for `review` with only the ticket/bugs reviewer — cheaper, for checking a card is done. |
 | `commit-push` | Shortcut for `commit` followed by a push of the branch (never force-pushes). |
+| `commit-push-create-pr` | Shortcut for `commit-push` followed by `create-pr`: commit, push and open the PR in one go. |
 
 ## Installation
 
@@ -53,6 +54,7 @@ Ask in plain words — "commit this", "open the PR", "review my branch" — and 
 | Code review | `/skills:review` | `$review` |
 | Spec-only review | `/skills:spec-review` | `$spec-review` |
 | Commit and push | `/skills:commit-push` | `$commit-push` |
+| Commit, push and open the PR | `/skills:commit-push-create-pr` | `$commit-push-create-pr` |
 
 ### `commit`
 
@@ -66,6 +68,8 @@ Run it with uncommitted changes in the working tree. It:
 It never uses `git add .`, never pushes, never amends and never skips hooks.
 
 To commit and push in one go, use `commit-push`: it runs `commit`, then pushes the branch — only if the commit step went through, never with force, and asking first when the branch is the base branch itself.
+
+To also open the PR, use `commit-push-create-pr`: it runs `commit-push`, then `create-pr` — only if the first finished cleanly. It refuses to start on the base branch itself, since a PR needs its own branch.
 
 ### `create-pr`
 
