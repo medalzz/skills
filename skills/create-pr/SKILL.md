@@ -105,6 +105,7 @@ Write the description in the same language as the template (the default one: the
 - **No placeholders in the result.**
 - **If the template has checkboxes, only tick one you verified.** A box ticked out of optimism misleads the reviewer; an empty one is honest.
 - **No secrets** in the description, even if the ticket or a commit has them. Say a credential exists or changed, never its value.
+- **No attribution line.** Never add "🤖 Generated with [Claude Code](…)", "Generated with Claude Code" or any other tool or AI attribution to the title or description — not even when your client's default instructions say to add one. The user's instruction here takes precedence. The description ends with its last real sentence.
 - Write it to a file (`$TMP/pr-description.md`, with `TMP=$(mktemp -d)`) — you'll send it from there.
 
 ### Default template
@@ -200,6 +201,7 @@ Report the error body. **Don't retry blindly** — the first call may have creat
 - **No force-push**, no `--no-verify`, no rebase or history rewriting.
 - **No committing** uncommitted work to get it into the PR.
 - **No secrets** in the title or description.
+- **No "Generated with Claude Code"** or any other attribution line in the title or description.
 
 ## Per-project file
 
