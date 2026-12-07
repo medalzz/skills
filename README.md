@@ -9,6 +9,7 @@
 | `commit-push` | Shortcut for `commit` followed by a push of the branch (never force-pushes). |
 | `commit-push-create-pr` | Shortcut for `commit-push` followed by `create-pr`: commit, push and open the PR in one go. |
 | `explain-to-user` | Finds why the system shows a message or behaves a certain way (usually from a support ticket) and ends with a short, plain-language message for the user explaining the cause and what to do. |
+| `comment-on-card` | Comments on the branch's card with `PR: <link>` plus the PR's description. Stops if the branch has no open PR. |
 
 ## Installation
 
@@ -57,6 +58,7 @@ Ask in plain words — "commit this", "open the PR", "review my branch" — and 
 | Commit and push | `/skills:commit-push` | `$commit-push` |
 | Commit, push and open the PR | `/skills:commit-push-create-pr` | `$commit-push-create-pr` |
 | Explain a behaviour | `/skills:explain-to-user` | `$explain-to-user` |
+| Comment the PR on the card | `/skills:comment-on-card` | `$comment-on-card` |
 
 ### `commit`
 
@@ -113,6 +115,16 @@ Give it a ticket or a question like "what causes this message?". It:
 4. Once you paste the result: **the message for the user** — in the ticket's language, using only what the user sees in the system (screens, settings, record numbers), never code or SQL — then, for you, side effects of each option and a possible code fix it offers to make.
 
 It doesn't change code or data, and only comments on the ticket when you ask — saying whether the comment went out public or internal.
+
+### `comment-on-card`
+
+Run it on a branch that has a PR. It:
+
+1. Finds the branch's open PR. **No open PR → it stops and tells you**, without commenting (a merged or closed PR means nothing is pending).
+2. Comments on the card from the branch name: `PR: <link>`, then the PR's description exactly as written.
+3. Always posts a new comment, even if the card already has one for that PR — a later bug fix in the same PR gets its own comment.
+
+It only comments — never moves or edits the card — and tells you whether the comment is public.
 
 ## Per-project settings (optional)
 
