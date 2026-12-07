@@ -1,6 +1,6 @@
 {
   "name": "skills",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Atomic commits, pull requests and two-reviewer code review that follow each project's own patterns (.agents/commit.md, .agents/pr.md, .agents/review.md).",
   "author": { "name": "medalzz" }
 }
