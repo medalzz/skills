@@ -1,4 +1,4 @@
-# skills I created just so that I don't have to prompt what I want all the time
+# skills I often use
 
 | Skill | What it does |
 |---|---|
